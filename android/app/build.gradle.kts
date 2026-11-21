@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.danielenciso.recordatorios"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications y androidx.core 1.19 piden compilar contra Android 37
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
