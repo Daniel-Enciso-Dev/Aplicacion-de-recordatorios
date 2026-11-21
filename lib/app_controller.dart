@@ -1,0 +1,92 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'data/database.dart';
+import 'data/repository.dart';
+import 'logic/schedule.dart';
+import 'services/notification_service.dart';
+
+/// Estado global de la app: datos, ajustes y avisos.
+class AppController extends ChangeNotifier {
+  AppController(this.repo, this.notifications);
+
+  final Repository repo;
+  final NotificationService notifications;
+  final navigatorKey = GlobalKey<NavigatorState>();
+
+  ThemeMode themeMode = ThemeMode.system;
+  int snoozeMinutes = 10;
+
+  StreamSubscription<List<Reminder>>? _sub;
+  Timer? _debounce;
+
+  /// Se usa al abrir un recordatorio desde una notificación.
+  void Function(String reminderId)? openReminder;
+
+  String get timeZone => notifications.timeZone;
+
+  Future<void> start() async {
+    await repo.deviceId();
+    await repo.ensureDefaults();
+    themeMode = switch (await repo.getSetting('themeMode')) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+    snoozeMinutes = int.tryParse(await repo.getSetting('snoozeMinutes') ?? '') ?? 10;
+
+    notifications.onAction = _onAlertAction;
+    await notifications.init();
+    // Reprograma los avisos cada vez que cambian los recordatorios.
+    _sub = repo.watchReminders().listen((_) => _scheduleSoon());
+    notifyListeners();
+  }
+
+  void _scheduleSoon() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 600), () => notifications.rescheduleAll());
+  }
+
+  Future<void> _onAlertAction(AlertAction action, String reminderId) async {
+    switch (action) {
+      case AlertAction.complete:
+        await repo.complete(reminderId);
+        _toast('Recordatorio completado');
+      case AlertAction.snooze:
+        await repo.snooze(reminderId, Duration(minutes: snoozeMinutes));
+        _toast('Pospuesto $snoozeMinutes minutos');
+      case AlertAction.open:
+        openReminder?.call(reminderId);
+    }
+  }
+
+  void _toast(String text) {
+    final context = navigatorKey.currentContext;
+    if (context == null) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    themeMode = mode;
+    notifyListeners();
+    await repo.setSetting('themeMode', switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      _ => 'system',
+    });
+  }
+
+  Future<void> setSnoozeMinutes(int minutes) async {
+    snoozeMinutes = minutes;
+    notifyListeners();
+    await repo.setSetting('snoozeMinutes', '$minutes');
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _debounce?.cancel();
+    super.dispose();
+  }
+}
