@@ -1,0 +1,163 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../app_controller.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool? _notificationsOn;
+  bool? _exactOn;
+
+  bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshPermissions();
+  }
+
+  Future<void> _refreshPermissions() async {
+    if (!_isAndroid) return;
+    final n = context.read<AppController>().notifications;
+    final on = await n.notificationsEnabled();
+    final exact = await n.exactAlarmsAllowed();
+    if (!mounted) return;
+    setState(() {
+      _notificationsOn = on;
+      _exactOn = exact;
+    });
+  }
+
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _copyBackup() async {
+    final json = await context.read<AppController>().repo.exportJson();
+    await Clipboard.setData(ClipboardData(text: json));
+    _say('Copia de seguridad copiada al portapapeles. Pégala en una nota o archivo.');
+  }
+
+  Future<void> _pasteBackup() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text ?? '';
+    if (text.trim().isEmpty) {
+      _say('El portapapeles está vacío.');
+      return;
+    }
+    try {
+      if (!mounted) return;
+      final changed = await context.read<AppController>().repo.importJson(text);
+      _say(changed == 0 ? 'No había nada nuevo en la copia.' : 'Copia importada: $changed cambios.');
+    } on FormatException catch (e) {
+      _say(e.message);
+    } catch (_) {
+      _say('No se pudo leer la copia de seguridad.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final scheme = Theme.of(context).colorScheme;
+    Widget header(String text) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+          child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: scheme.primary)),
+        );
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        header('Cuenta y sincronización'),
+        const ListTile(
+          enabled: false,
+          leading: Icon(Icons.cloud_outlined),
+          title: Text('Google Drive y Google Calendar'),
+          subtitle: Text('Por ahora los recordatorios se guardan solo en este dispositivo. '
+              'Iniciar sesión con Google llega en la siguiente etapa.'),
+        ),
+        header('Avisos'),
+        ListTile(
+          leading: const Icon(Icons.snooze),
+          title: const Text('Posponer'),
+          trailing: DropdownButton<int>(
+            value: app.snoozeMinutes,
+            underline: const SizedBox.shrink(),
+            items: const [
+              DropdownMenuItem(value: 5, child: Text('5 minutos')),
+              DropdownMenuItem(value: 10, child: Text('10 minutos')),
+              DropdownMenuItem(value: 15, child: Text('15 minutos')),
+              DropdownMenuItem(value: 30, child: Text('30 minutos')),
+              DropdownMenuItem(value: 60, child: Text('1 hora')),
+            ],
+            onChanged: (v) => app.setSnoozeMinutes(v ?? 10),
+          ),
+        ),
+        if (_isAndroid) ...[
+          ListTile(
+            leading: Icon(_notificationsOn == true ? Icons.notifications_active : Icons.notifications_off_outlined),
+            title: const Text('Permiso de notificaciones'),
+            subtitle: Text(_notificationsOn == true ? 'Permitido' : 'Sin permiso: no verás los avisos'),
+            trailing: _notificationsOn == true
+                ? null
+                : FilledButton.tonal(
+                    onPressed: () async {
+                      await app.notifications.requestPermission();
+                      await _refreshPermissions();
+                    },
+                    child: const Text('Permitir'),
+                  ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.alarm),
+            title: const Text('Alarmas exactas'),
+            subtitle: Text(_exactOn == true
+                ? 'Permitido: los avisos suenan a la hora justa'
+                : 'Sin permiso: Android puede retrasar los avisos unos minutos'),
+            trailing: _exactOn == true
+                ? null
+                : FilledButton.tonal(
+                    onPressed: () async {
+                      await app.notifications.requestExactAlarms();
+                      await _refreshPermissions();
+                    },
+                    child: const Text('Permitir'),
+                  ),
+          ),
+        ],
+        header('Apariencia'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(value: ThemeMode.system, label: Text('Sistema'), icon: Icon(Icons.brightness_auto)),
+              ButtonSegment(value: ThemeMode.light, label: Text('Claro'), icon: Icon(Icons.light_mode)),
+              ButtonSegment(value: ThemeMode.dark, label: Text('Oscuro'), icon: Icon(Icons.dark_mode)),
+            ],
+            selected: {app.themeMode},
+            onSelectionChanged: (s) => app.setThemeMode(s.first),
+          ),
+        ),
+        header('Copia de seguridad'),
+        ListTile(
+          leading: const Icon(Icons.copy_all_outlined),
+          title: const Text('Copiar copia de seguridad'),
+          subtitle: const Text('Copia todos tus recordatorios en formato JSON'),
+          onTap: _copyBackup,
+        ),
+        ListTile(
+          leading: const Icon(Icons.content_paste_go_outlined),
+          title: const Text('Importar desde el portapapeles'),
+          subtitle: const Text('Fusiona una copia: gana la versión más reciente de cada recordatorio'),
+          onTap: _pasteBackup,
+        ),
+      ],
+    );
+  }
+}
