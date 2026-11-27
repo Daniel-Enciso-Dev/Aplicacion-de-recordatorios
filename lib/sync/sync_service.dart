@@ -1,0 +1,140 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../data/repository.dart';
+import 'drive_store.dart';
+import 'google_auth.dart';
+
+/// Sincroniza con Google Drive: cada dispositivo sube su archivo
+/// `device-<id>.json` y fusiona los de los demás (gana el cambio más reciente
+/// de cada recordatorio).
+class SyncService extends ChangeNotifier {
+  SyncService(this.repo, this.auth, {RemoteStore Function(http.Client client)? storeFactory})
+      : _storeFactory = storeFactory ?? DriveStore.new;
+
+  final Repository repo;
+  final GoogleAuth auth;
+  final RemoteStore Function(http.Client client) _storeFactory;
+
+  bool syncing = false;
+  bool signingIn = false;
+  DateTime? lastSync;
+  String? lastError;
+
+  Timer? _debounce;
+  Timer? _periodic;
+  bool _dirtyWhileSyncing = false;
+
+  bool get configured => auth.configured;
+  bool get signedIn => auth.email != null;
+  String? get email => auth.email;
+
+  Future<void> start() async {
+    final last = await repo.getSetting('lastSync');
+    lastSync = last == null ? null : DateTime.tryParse(last);
+    try {
+      await auth.restore();
+    } catch (_) {
+      // Sin sesión: el usuario puede volver a entrar desde Ajustes.
+    }
+    _periodic = Timer.periodic(const Duration(minutes: 15), (_) => syncNow());
+    notifyListeners();
+    if (signedIn) unawaited(syncNow());
+  }
+
+  Future<void> signIn() async {
+    signingIn = true;
+    lastError = null;
+    notifyListeners();
+    try {
+      await auth.signIn();
+    } on SignInFailure catch (e) {
+      lastError = e.message;
+    } catch (e) {
+      lastError = 'No se pudo iniciar sesión: $e';
+    } finally {
+      signingIn = false;
+      notifyListeners();
+    }
+    if (signedIn) await syncNow();
+  }
+
+  Future<void> signOut() async {
+    await auth.signOut();
+    lastError = null;
+    notifyListeners();
+  }
+
+  /// Programa una sincronización unos segundos después de un cambio local.
+  void scheduleSoon() {
+    if (!signedIn) return;
+    if (syncing) {
+      _dirtyWhileSyncing = true;
+      return;
+    }
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(seconds: 5), syncNow);
+  }
+
+  Future<void> syncNow() async {
+    if (!signedIn || syncing) return;
+    syncing = true;
+    _dirtyWhileSyncing = false;
+    notifyListeners();
+    try {
+      final store = _storeFactory(await auth.authorizedClient());
+      await runSync(store);
+      lastSync = repo.now();
+      lastError = null;
+      await repo.setSetting('lastSync', lastSync!.toIso8601String());
+    } on SignInFailure catch (e) {
+      lastError = e.message;
+    } catch (e) {
+      lastError = 'No se pudo sincronizar. Se reintentará más tarde. ($e)';
+    } finally {
+      syncing = false;
+      notifyListeners();
+    }
+    // Lo que se cambió mientras se sincronizaba se sube en la siguiente vuelta.
+    if (_dirtyWhileSyncing) scheduleSoon();
+  }
+
+  /// Un ciclo de sincronización: baja y fusiona lo de los demás, y sube lo propio.
+  @visibleForTesting
+  Future<void> runSync(RemoteStore store) async {
+    final myName = 'device-${await repo.deviceId()}.json';
+    final files = await store.list();
+
+    for (final f in files.where((f) => f.name != myName)) {
+      final seenKey = 'seen:${f.id}';
+      final seen = await repo.getSetting(seenKey);
+      if (seen != null && !f.modifiedTime.isAfter(DateTime.parse(seen))) continue;
+      try {
+        await repo.importJson(await store.download(f.id));
+      } on FormatException {
+        // Un archivo dañado no debe frenar al resto.
+      }
+      await repo.setSetting(seenKey, f.modifiedTime.toIso8601String());
+    }
+    await repo.dedupeListsByName();
+
+    final content = await repo.exportJson(includeTimestamp: false);
+    final hash = sha256.convert(utf8.encode(content)).toString();
+    final mine = files.where((f) => f.name == myName).firstOrNull;
+    if (mine == null || hash != await repo.getSetting('uploadedHash')) {
+      await store.upload(myName, content, existingId: mine?.id);
+      await repo.setSetting('uploadedHash', hash);
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _periodic?.cancel();
+    super.dispose();
+  }
+}

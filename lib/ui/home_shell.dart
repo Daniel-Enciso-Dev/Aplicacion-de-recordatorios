@@ -17,6 +17,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  AppLifecycleListener? _lifecycle;
 
   static const _titles = ['Hoy', 'Listas', 'Ajustes'];
 
@@ -29,6 +30,13 @@ class _HomeShellState extends State<HomeShell> {
       if (r != null && mounted) await openEditor(context, reminder: r);
     };
     WidgetsBinding.instance.addPostFrameCallback((_) => _askPermissionOnce());
+    _lifecycle = AppLifecycleListener(onResume: app.onResumed);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
   }
 
   /// La primera vez pide permiso de notificaciones (Android 13+).

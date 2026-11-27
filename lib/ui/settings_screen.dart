@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_controller.dart';
+import '../ui/format.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -75,13 +76,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       padding: const EdgeInsets.only(bottom: 32),
       children: [
         header('Cuenta y sincronización'),
-        const ListTile(
-          enabled: false,
-          leading: Icon(Icons.cloud_outlined),
-          title: Text('Google Drive y Google Calendar'),
-          subtitle: Text('Por ahora los recordatorios se guardan solo en este dispositivo. '
-              'Iniciar sesión con Google llega en la siguiente etapa.'),
-        ),
+        const AccountSection(),
         header('Avisos'),
         ListTile(
           leading: const Icon(Icons.snooze),
@@ -158,6 +153,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onTap: _pasteBackup,
         ),
       ],
+    );
+  }
+}
+
+/// Cuenta de Google y estado de la sincronización con Drive.
+class AccountSection extends StatelessWidget {
+  const AccountSection({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = context.read<AppController>().sync;
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: sync,
+      builder: (context, _) {
+        final error = sync.lastError == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(sync.lastError!, style: TextStyle(color: scheme.error)),
+              );
+        if (!sync.configured) {
+          return const ListTile(
+            enabled: false,
+            leading: Icon(Icons.cloud_off_outlined),
+            title: Text('Sincronización no disponible'),
+            subtitle: Text('Esta versión se compiló sin los datos de Google. '
+                'Los recordatorios se guardan solo en este dispositivo.'),
+          );
+        }
+        if (!sync.signedIn) {
+          return Column(children: [
+            ListTile(
+              leading: const Icon(Icons.cloud_outlined),
+              title: const Text('Sincronizar con Google Drive'),
+              subtitle: const Text('Tus recordatorios se guardan en una carpeta oculta de tu Drive '
+                  'y aparecen en todos tus dispositivos.'),
+              trailing: sync.signingIn
+                  ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                  : FilledButton(onPressed: sync.signIn, child: const Text('Iniciar sesión')),
+            ),
+            ?error,
+          ]);
+        }
+        final last = sync.lastSync;
+        final status = sync.syncing
+            ? 'Sincronizando...'
+            : last == null
+                ? 'Todavía no se sincroniza'
+                : 'Última sincronización: ${formatDue(last, DateTime.now())}';
+        return Column(children: [
+          ListTile(
+            leading: const Icon(Icons.account_circle_outlined),
+            title: Text(sync.email ?? 'Cuenta de Google'),
+            subtitle: Text(status),
+            trailing: PopupMenuButton<String>(
+              tooltip: 'Opciones de la cuenta',
+              onSelected: (v) async {
+                if (v == 'out') await sync.signOut();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'out', child: Text('Cerrar sesión')),
+              ],
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sync),
+            title: const Text('Sincronizar ahora'),
+            enabled: !sync.syncing,
+            onTap: sync.syncNow,
+          ),
+          ?error,
+        ]);
+      },
     );
   }
 }

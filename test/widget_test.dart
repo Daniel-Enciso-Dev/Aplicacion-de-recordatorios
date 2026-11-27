@@ -3,6 +3,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:recordatorios/app_controller.dart';
 import 'package:recordatorios/main.dart';
+import 'package:recordatorios/sync/sync_service.dart';
 
 import 'helpers.dart';
 
@@ -14,7 +15,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     final db = memoryDb();
     final repo = repoAt(db, DateTime(2026, 11, 21, 12));
-    final controller = AppController(repo, FakeNotificationService(repo));
+    final controller = AppController(repo, FakeNotificationService(repo), SyncService(repo, FakeAuth()));
     await tester.runAsync(controller.start);
     await tester.pumpWidget(RecordatoriosApp(controller: controller));
     await tester.pumpAndSettle();

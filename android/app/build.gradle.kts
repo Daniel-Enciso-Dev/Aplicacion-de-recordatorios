@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -33,11 +35,30 @@ android {
         multiDexEnabled = true
     }
 
+    // Firma fija: Google Sign-In reconoce la app por su huella SHA-1, así que
+    // todas las compilaciones deben firmarse con la misma llave. En GitHub
+    // Actions la llave llega en los secretos ANDROID_KEYSTORE_BASE64 y
+    // ANDROID_KEYSTORE_PASSWORD; sin ellos se usa la llave de depuración.
+    val keystoreBase64 = System.getenv("ANDROID_KEYSTORE_BASE64")
+    val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val hasReleaseKey = !keystoreBase64.isNullOrBlank() && !keystorePassword.isNullOrBlank()
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                val file = layout.buildDirectory.file("recordatorios.jks").get().asFile
+                file.parentFile.mkdirs()
+                file.writeBytes(Base64.getMimeDecoder().decode(keystoreBase64))
+                storeFile = file
+                storePassword = keystorePassword
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "recordatorios"
+                keyPassword = keystorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
 }

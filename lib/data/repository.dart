@@ -56,8 +56,9 @@ class Repository {
   /// Crea las listas iniciales la primera vez que se abre la app.
   Future<void> ensureDefaults() async {
     if (await getSetting('seeded') != null) return;
-    await createList('Personal', listColors[0]);
-    await createList('Trabajo', listColors[3]);
+    // Ids fijos: así las listas iniciales de cada dispositivo son la misma al sincronizar.
+    await createList('Personal', listColors[0], id: 'default-personal');
+    await createList('Trabajo', listColors[3], id: 'default-trabajo');
     await setSetting('seeded', '1');
   }
 
@@ -68,9 +69,9 @@ class Repository {
         ..orderBy([(l) => OrderingTerm(expression: l.name)]))
       .watch();
 
-  Future<String> createList(String name, int color) async {
-    final id = _uuid.v4();
-    await db.into(db.reminderLists).insert(ReminderListsCompanion.insert(
+  Future<String> createList(String name, int color, {String? id}) async {
+    id ??= _uuid.v4();
+    await db.into(db.reminderLists).insertOnConflictUpdate(ReminderListsCompanion.insert(
           id: id,
           name: name.trim(),
           color: color,
@@ -228,13 +229,15 @@ class Repository {
 
   // ---------- Copia de seguridad (JSON) ----------
 
-  Future<String> exportJson() async {
-    final lists = await db.select(db.reminderLists).get();
-    final reminders = await db.select(db.reminders).get();
+  /// Todos los datos (incluidas las marcas de borrado) en JSON. Con
+  /// [includeTimestamp] en false el resultado solo cambia si cambian los datos.
+  Future<String> exportJson({bool includeTimestamp = true}) async {
+    final lists = await (db.select(db.reminderLists)..orderBy([(l) => OrderingTerm(expression: l.id)])).get();
+    final reminders = await (db.select(db.reminders)..orderBy([(r) => OrderingTerm(expression: r.id)])).get();
     return const JsonEncoder.withIndent('  ').convert({
       'format': 'recordatorios-backup',
       'version': 1,
-      'exportedAt': now().toUtc().toIso8601String(),
+      if (includeTimestamp) 'exportedAt': now().toUtc().toIso8601String(),
       'lists': [for (final l in lists) l.toJson(serializer: _isoSerializer)],
       'reminders': [for (final r in reminders) r.toJson(serializer: _isoSerializer)],
     });
@@ -253,7 +256,7 @@ class Repository {
       for (final raw in (data['lists'] as List? ?? const [])) {
         final incoming = ReminderList.fromJson(Map<String, dynamic>.from(raw as Map), serializer: _isoSerializer);
         final existing = await (db.select(db.reminderLists)..where((l) => l.id.equals(incoming.id))).getSingleOrNull();
-        if (existing == null || incoming.updatedAt.isAfter(existing.updatedAt)) {
+        if (existing == null || _wins(incoming.updatedAt, incoming.updatedBy, existing.updatedAt, existing.updatedBy)) {
           await db.into(db.reminderLists).insertOnConflictUpdate(incoming);
           changed++;
         }
@@ -261,13 +264,52 @@ class Repository {
       for (final raw in (data['reminders'] as List? ?? const [])) {
         final incoming = Reminder.fromJson(Map<String, dynamic>.from(raw as Map), serializer: _isoSerializer);
         final existing = await reminderById(incoming.id);
-        if (existing == null || incoming.updatedAt.isAfter(existing.updatedAt)) {
+        if (existing == null || _wins(incoming.updatedAt, incoming.updatedBy, existing.updatedAt, existing.updatedBy)) {
           await db.into(db.reminders).insertOnConflictUpdate(incoming);
           changed++;
         }
       }
     });
     return changed;
+  }
+}
+
+/// Gana la versión más reciente; si empatan, la del id de dispositivo mayor,
+/// para que todos los dispositivos lleguen al mismo resultado.
+bool _wins(DateTime aAt, String aBy, DateTime bAt, String bBy) {
+  if (aAt.isAfter(bAt)) return true;
+  if (aAt.isBefore(bAt)) return false;
+  return aBy.compareTo(bBy) > 0;
+}
+
+extension ListDedupe on Repository {
+  /// Une listas con el mismo nombre (p. ej. "Personal" creada en dos
+  /// dispositivos antes de sincronizar). Se queda la de id menor, así todos los
+  /// dispositivos llegan al mismo resultado. Devuelve cuántas listas unió.
+  Future<int> dedupeListsByName() async {
+    final lists = await (db.select(db.reminderLists)..where((l) => l.deleted.equals(false))).get();
+    final byName = <String, List<ReminderList>>{};
+    for (final l in lists) {
+      byName.putIfAbsent(l.name.trim().toLowerCase(), () => []).add(l);
+    }
+    var merged = 0;
+    final device = await deviceId();
+    await db.transaction(() async {
+      for (final group in byName.values.where((g) => g.length > 1)) {
+        group.sort((a, b) => a.id.compareTo(b.id));
+        final keep = group.first;
+        for (final dup in group.skip(1)) {
+          await (db.update(db.reminders)..where((r) => r.listId.equals(dup.id))).write(
+            RemindersCompanion(listId: Value(keep.id), updatedAt: Value(now()), updatedBy: Value(device)),
+          );
+          await (db.update(db.reminderLists)..where((l) => l.id.equals(dup.id))).write(
+            ReminderListsCompanion(deleted: const Value(true), updatedAt: Value(now()), updatedBy: Value(device)),
+          );
+          merged++;
+        }
+      }
+    });
+    return merged;
   }
 }
 
