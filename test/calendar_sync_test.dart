@@ -157,4 +157,17 @@ void main() {
     expect(cal.events.length, 1);
     expect(service.calendarError, isNull);
   });
+
+  test('avisa si Google no dio el permiso de Calendar', () async {
+    final auth = _NoCalendarAuth(signedInAs: 'daniel@example.com');
+    final service = SyncService(repo, auth, storeFactory: (_) => MemoryStore(), calendarFactory: (_) => cal);
+    await service.connectCalendar();
+    expect(service.calendarError, contains('marca la casilla'));
+  });
+}
+
+class _NoCalendarAuth extends FakeAuth {
+  _NoCalendarAuth({super.signedInAs});
+  @override
+  Future<void> connectCalendar() async {} // El usuario no marcó la casilla.
 }

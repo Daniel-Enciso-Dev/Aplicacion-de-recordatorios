@@ -176,7 +176,13 @@ class SyncService extends ChangeNotifier {
       signingIn = false;
       notifyListeners();
     }
-    if (auth.hasCalendar) await syncNow();
+    if (auth.hasCalendar) {
+      await syncNow();
+    } else if (calendarError == null && signedIn) {
+      calendarError = 'Google no dio el permiso de Calendar. Pulsa Conectar otra vez y, en la página de Google, '
+          'marca la casilla de Google Calendar antes de Continuar.';
+      notifyListeners();
+    }
   }
 
   /// True si Google ya no acepta la sesión guardada (token revocado o vencido).
