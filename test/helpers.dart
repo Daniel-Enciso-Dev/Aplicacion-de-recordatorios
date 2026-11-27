@@ -81,4 +81,14 @@ class MemoryStore implements RemoteStore {
     _clock = _clock.add(const Duration(seconds: 1));
     files[existingId ?? 'file${_ids++}'] = (name: name, content: content, modified: _clock);
   }
+
+  @override
+  Future<String?> readNamed(String name) async =>
+      files.values.where((f) => f.name == name).map((f) => f.content).firstOrNull;
+
+  @override
+  Future<void> writeNamed(String name, String content) async {
+    final id = files.entries.where((e) => e.value.name == name).map((e) => e.key).firstOrNull;
+    await upload(name, content, existingId: id);
+  }
 }

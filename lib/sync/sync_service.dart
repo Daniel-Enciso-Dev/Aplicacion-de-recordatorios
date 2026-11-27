@@ -140,16 +140,16 @@ class SyncService extends ChangeNotifier {
     final changes = await runSync(store);
     lastSync = repo.now();
     await repo.setSetting('lastSync', lastSync!.toIso8601String());
-    await _pushCalendar();
+    await _pushCalendar(store);
     return changes;
   }
 
   /// Copia los recordatorios a Google Calendar si hay permiso.
-  Future<void> _pushCalendar() async {
+  Future<void> _pushCalendar(RemoteStore store) async {
     if (!auth.hasCalendar) return;
     try {
       final target = _calendarFactory(await auth.authorizedClient(calendar: true));
-      await CalendarSync(repo, timeZone: _timeZone()).push(target);
+      await CalendarSync(repo, timeZone: _timeZone()).push(target, shared: store);
       calendarError = null;
     } on SignInFailure catch (e) {
       calendarError = e.message;
@@ -193,7 +193,7 @@ class SyncService extends ChangeNotifier {
     final myName = 'device-${await repo.deviceId()}.json';
     final files = await store.list();
 
-    for (final f in files.where((f) => f.name != myName)) {
+    for (final f in files.where((f) => f.name.startsWith('device-') && f.name != myName)) {
       final seenKey = 'seen:${f.id}';
       final seen = await repo.getSetting(seenKey);
       if (seen != null && !f.modifiedTime.isAfter(DateTime.parse(seen))) continue;

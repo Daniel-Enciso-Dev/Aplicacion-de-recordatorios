@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../data/database.dart';
 import '../data/repository.dart';
 import '../logic/recurrence.dart';
+import 'drive_store.dart';
 
 /// Nombre del calendario que crea la app en Google Calendar.
 const calendarName = 'Recordatorios';
@@ -37,8 +38,6 @@ class CalendarEvent {
 
 /// Acceso mínimo a Google Calendar. Es una interfaz para probar sin internet.
 abstract class CalendarTarget {
-  /// Ids de los calendarios de la app con ese nombre.
-  Future<List<String>> findCalendars(String name);
   Future<String> createCalendar(String name, String timeZone);
 
   /// Crea o reemplaza el evento con ese id.
@@ -109,8 +108,12 @@ class CalendarSync {
   static const _sentKey = 'calendarSent';
 
   /// Devuelve cuántos eventos se crearon, cambiaron o borraron.
-  Future<int> push(CalendarTarget target) async {
-    final calendarId = await _calendar(target);
+  ///
+  /// El id del calendario se guarda en Drive ([shared], archivo
+  /// `calendar.json`) para que todos los dispositivos usen el mismo: con el
+  /// permiso limitado de la app no se pueden listar los calendarios.
+  Future<int> push(CalendarTarget target, {RemoteStore? shared}) async {
+    final calendarId = await _calendar(target, shared);
     final sent = Map<String, String>.from(jsonDecode(await repo.getSetting(_sentKey) ?? '{}') as Map);
     var changes = 0;
     try {
@@ -132,6 +135,7 @@ class CalendarSync {
       // Se olvida todo y se vuelve a crear el calendario en la siguiente vuelta.
       sent.clear();
       await repo.setSetting(_calendarKey, '');
+      await shared?.writeNamed(_sharedFile, '{}');
       rethrow;
     } finally {
       // Se guarda lo avanzado aunque falle a la mitad.
@@ -140,13 +144,24 @@ class CalendarSync {
     return changes;
   }
 
-  Future<String> _calendar(CalendarTarget target) async {
+  static const _sharedFile = 'calendar.json';
+
+  Future<String> _calendar(CalendarTarget target, RemoteStore? shared) async {
     final saved = await repo.getSetting(_calendarKey);
     if (saved != null && saved.isNotEmpty) return saved;
-    final found = await target.findCalendars(calendarName)
-      ..sort();
-    // Si dos dispositivos lo crearon a la vez, todos eligen el mismo.
-    final id = found.isNotEmpty ? found.first : await target.createCalendar(calendarName, timeZone);
+    String? id;
+    final raw = await shared?.readNamed(_sharedFile);
+    if (raw != null) {
+      try {
+        id = (jsonDecode(raw) as Map)['calendarId'] as String?;
+      } on FormatException {
+        id = null;
+      }
+    }
+    if (id == null || id.isEmpty) {
+      id = await target.createCalendar(calendarName, timeZone);
+      await shared?.writeNamed(_sharedFile, jsonEncode({'calendarId': id}));
+    }
     await repo.setSetting(_calendarKey, id);
     return id;
   }
@@ -160,20 +175,6 @@ class GoogleCalendarTarget implements CalendarTarget {
   GoogleCalendarTarget(http.Client client) : _api = gcal.CalendarApi(client);
 
   final gcal.CalendarApi _api;
-
-  @override
-  Future<List<String>> findCalendars(String name) async {
-    final ids = <String>[];
-    String? page;
-    do {
-      final res = await _api.calendarList.list(pageToken: page, minAccessRole: 'owner');
-      for (final c in res.items ?? const <gcal.CalendarListEntry>[]) {
-        if (c.summary == name && c.id != null) ids.add(c.id!);
-      }
-      page = res.nextPageToken;
-    } while (page != null);
-    return ids;
-  }
 
   @override
   Future<String> createCalendar(String name, String timeZone) async {

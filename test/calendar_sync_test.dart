@@ -15,12 +15,6 @@ class FakeCalendar implements CalendarTarget {
   bool missing = false;
 
   @override
-  Future<List<String>> findCalendars(String name) async => [
-    for (final e in calendars.entries)
-      if (e.value == name) e.key,
-  ];
-
-  @override
   Future<String> createCalendar(String name, String timeZone) async {
     final id = 'cal${calendars.length + 1}';
     calendars[id] = name;
@@ -68,11 +62,18 @@ void main() {
     expect(cal.calendars.length, 1);
   });
 
-  test('usa el calendario que ya creó otro dispositivo', () async {
-    cal.calendars['existente'] = 'Recordatorios';
-    await repo.createReminder(title: 'A', dueAt: DateTime(2026, 11, 28, 9));
-    await sync.push(cal);
+  test('usa el calendario que ya creó otro dispositivo (guardado en Drive)', () async {
+    final drive = MemoryStore();
+    final otherDb = memoryDb();
+    addTearDown(otherDb.close);
+    final other = CalendarSync(Repository(otherDb, clock: () => now), timeZone: 'America/Mexico_City');
+    await other.push(cal, shared: drive);
     expect(cal.calendars.length, 1);
+
+    await repo.createReminder(title: 'A', dueAt: DateTime(2026, 11, 28, 9));
+    await sync.push(cal, shared: drive);
+    expect(cal.calendars.length, 1, reason: 'no crea otro calendario');
+    expect(cal.events.length, 1);
   });
 
   test('completar o borrar quita el evento; editar lo actualiza', () async {
@@ -107,12 +108,13 @@ void main() {
     await sync.push(cal);
     cal.missing = true;
     await repo.createReminder(title: 'B', dueAt: DateTime(2026, 11, 28, 9));
-    await expectLater(sync.push(cal), throwsA(isA<CalendarMissing>()));
+    final drive = MemoryStore();
+    await expectLater(sync.push(cal, shared: drive), throwsA(isA<CalendarMissing>()));
     cal
       ..missing = false
       ..calendars.clear()
       ..events.clear();
-    expect(await sync.push(cal), 2, reason: 'se manda todo otra vez');
+    expect(await sync.push(cal, shared: drive), 2, reason: 'se manda todo otra vez');
     expect(cal.calendars.length, 1);
   });
 
