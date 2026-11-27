@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../data/repository.dart';
+import 'calendar_sync.dart';
 import 'drive_store.dart';
 import 'google_auth.dart';
 
@@ -13,12 +14,25 @@ import 'google_auth.dart';
 /// `device-<id>.json` y fusiona los de los demás (gana el cambio más reciente
 /// de cada recordatorio).
 class SyncService extends ChangeNotifier {
-  SyncService(this.repo, this.auth, {RemoteStore Function(http.Client client)? storeFactory})
-    : _storeFactory = storeFactory ?? DriveStore.new;
+  SyncService(
+    this.repo,
+    this.auth, {
+    RemoteStore Function(http.Client client)? storeFactory,
+    CalendarTarget Function(http.Client client)? calendarFactory,
+    String Function()? timeZone,
+  }) : _storeFactory = storeFactory ?? DriveStore.new,
+       _calendarFactory = calendarFactory ?? GoogleCalendarTarget.new,
+       _timeZone = timeZone ?? (() => 'UTC');
 
   final Repository repo;
   final GoogleAuth auth;
   final RemoteStore Function(http.Client client) _storeFactory;
+  final CalendarTarget Function(http.Client client) _calendarFactory;
+  final String Function() _timeZone;
+
+  /// Último problema al copiar a Google Calendar (no frena la sincronización con Drive).
+  String? calendarError;
+  bool get hasCalendar => auth.hasCalendar;
 
   bool syncing = false;
   bool signingIn = false;
@@ -126,7 +140,43 @@ class SyncService extends ChangeNotifier {
     final changes = await runSync(store);
     lastSync = repo.now();
     await repo.setSetting('lastSync', lastSync!.toIso8601String());
+    await _pushCalendar();
     return changes;
+  }
+
+  /// Copia los recordatorios a Google Calendar si hay permiso.
+  Future<void> _pushCalendar() async {
+    if (!auth.hasCalendar) return;
+    try {
+      final target = _calendarFactory(await auth.authorizedClient(calendar: true));
+      await CalendarSync(repo, timeZone: _timeZone()).push(target);
+      calendarError = null;
+    } on SignInFailure catch (e) {
+      calendarError = e.message;
+    } on CalendarMissing {
+      calendarError = null; // Se vuelve a crear en la siguiente vuelta.
+      scheduleSoon();
+    } catch (e) {
+      calendarError = 'No se pudo copiar a Google Calendar. Se reintentará más tarde. ($e)';
+    }
+  }
+
+  /// Pide el permiso de Calendar y copia todo enseguida.
+  Future<void> connectCalendar() async {
+    signingIn = true;
+    calendarError = null;
+    notifyListeners();
+    try {
+      await auth.connectCalendar();
+    } on SignInFailure catch (e) {
+      calendarError = e.message;
+    } catch (e) {
+      calendarError = 'No se pudo conectar Google Calendar: $e';
+    } finally {
+      signingIn = false;
+      notifyListeners();
+    }
+    if (auth.hasCalendar) await syncNow();
   }
 
   /// True si Google ya no acepta la sesión guardada (token revocado o vencido).

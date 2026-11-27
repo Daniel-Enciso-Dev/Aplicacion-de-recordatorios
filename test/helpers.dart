@@ -9,7 +9,7 @@ import 'package:recordatorios/sync/google_auth.dart';
 
 AppDatabase memoryDb() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-  return     AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
+  return AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
 }
 
 /// Servicio de avisos que no toca el sistema operativo; cuenta reprogramaciones.
@@ -51,8 +51,13 @@ class FakeAuth implements GoogleAuth {
   Future<void> signIn() async => signedInAs = 'daniel@example.com';
   @override
   Future<void> signOut() async => signedInAs = null;
+  bool calendar = false;
   @override
-  Future<http.Client> authorizedClient() async => http.Client();
+  bool get hasCalendar => signedInAs != null && calendar;
+  @override
+  Future<void> connectCalendar() async => calendar = true;
+  @override
+  Future<http.Client> authorizedClient({bool calendar = false}) async => http.Client();
 }
 
 /// Carpeta de Drive en memoria compartida entre "dispositivos".
@@ -64,8 +69,8 @@ class MemoryStore implements RemoteStore {
 
   @override
   Future<List<RemoteFile>> list() async => [
-        for (final e in files.entries) RemoteFile(id: e.key, name: e.value.name, modifiedTime: e.value.modified),
-      ];
+    for (final e in files.entries) RemoteFile(id: e.key, name: e.value.name, modifiedTime: e.value.modified),
+  ];
 
   @override
   Future<String> download(String id) async => files[id]!.content;

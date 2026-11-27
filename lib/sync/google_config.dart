@@ -13,4 +13,7 @@ class GoogleConfig {
 
   /// Carpeta oculta de la app en Drive.
   static const driveAppDataScope = 'https://www.googleapis.com/auth/drive.appdata';
+
+  /// Solo los calendarios que crea la app (no ve el resto de tu Calendar).
+  static const calendarScope = 'https://www.googleapis.com/auth/calendar.app.created';
 }

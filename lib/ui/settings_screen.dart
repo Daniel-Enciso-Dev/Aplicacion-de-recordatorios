@@ -253,6 +253,29 @@ class AccountSection extends StatelessWidget {
               enabled: !sync.syncing,
               onTap: sync.syncNow,
             ),
+            if (sync.hasCalendar)
+              const ListTile(
+                leading: Icon(Icons.event_available_outlined),
+                title: Text('Google Calendar conectado'),
+                subtitle: Text(
+                  'Tus recordatorios con fecha aparecen en el calendario "Recordatorios". '
+                  'Los completados se quitan.',
+                ),
+              )
+            else
+              ListTile(
+                leading: const Icon(Icons.event_outlined),
+                title: const Text('Ver en Google Calendar'),
+                subtitle: const Text('Crea el calendario "Recordatorios" con un evento por recordatorio.'),
+                trailing: sync.signingIn
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : FilledButton.tonal(onPressed: sync.connectCalendar, child: const Text('Conectar')),
+              ),
+            if (sync.calendarError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(sync.calendarError!, style: TextStyle(color: scheme.error)),
+              ),
             ?error,
           ],
         );
