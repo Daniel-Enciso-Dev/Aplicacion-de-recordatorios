@@ -46,21 +46,35 @@ class SyncService extends ChangeNotifier {
     if (signedIn) unawaited(syncNow());
   }
 
+  int _signInAttempt = 0;
+
   Future<void> signIn() async {
+    final attempt = ++_signInAttempt;
     signingIn = true;
     lastError = null;
     notifyListeners();
+    String? error;
     try {
       await auth.signIn();
     } on SignInFailure catch (e) {
-      lastError = e.message;
+      error = e.message;
     } catch (e) {
-      lastError = 'No se pudo iniciar sesión: $e';
-    } finally {
-      signingIn = false;
-      notifyListeners();
+      error = 'No se pudo iniciar sesión: $e';
     }
+    // Si el usuario canceló o empezó otro intento, este ya no manda.
+    if (attempt != _signInAttempt && !signedIn) return;
+    signingIn = false;
+    lastError = signedIn ? null : error;
+    notifyListeners();
     if (signedIn) await syncNow();
+  }
+
+  /// Deja de esperar al navegador (por ejemplo, si Google bloqueó el acceso).
+  void cancelSignIn() {
+    if (!signingIn) return;
+    _signInAttempt++;
+    signingIn = false;
+    notifyListeners();
   }
 
   Future<void> signOut() async {

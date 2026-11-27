@@ -170,6 +170,10 @@ class DesktopGoogleAuth implements GoogleAuth {
       _clientId,
       [..._scopes, 'openid', 'email'],
       (url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+    ).timeout(
+      const Duration(minutes: 5),
+      onTimeout: () => throw const SignInFailure(
+          'No llegó la respuesta de Google. Si el navegador mostró un error, revisa la configuración y vuelve a intentarlo.'),
     );
     _attach(client);
     await _save(client.credentials);

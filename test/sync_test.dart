@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:recordatorios/data/database.dart';
 import 'package:recordatorios/data/repository.dart';
@@ -141,4 +143,20 @@ void main() {
     await phone.run();
     expect((await phone.reminders()).single.title, (await pc.reminders()).single.title);
   });
+
+  test('se puede cancelar un inicio de sesión que nunca termina', () async {
+    final sync = SyncService(phone.repo, _HangingAuth(), storeFactory: (_) => store);
+    unawaited(sync.signIn());
+    await Future<void>.delayed(Duration.zero);
+    expect(sync.signingIn, isTrue);
+    sync.cancelSignIn();
+    expect(sync.signingIn, isFalse);
+    expect(sync.lastError, isNull);
+  });
 }
+
+class _HangingAuth extends FakeAuth {
+  @override
+  Future<void> signIn() => Completer<void>().future; // Google nunca responde.
+}
+

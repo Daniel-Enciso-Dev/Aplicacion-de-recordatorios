@@ -188,10 +188,16 @@ class AccountSection extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.cloud_outlined),
               title: const Text('Sincronizar con Google Drive'),
-              subtitle: const Text('Tus recordatorios se guardan en una carpeta oculta de tu Drive '
-                  'y aparecen en todos tus dispositivos.'),
+              subtitle: Text(sync.signingIn
+                  ? 'Termina de entrar en la ventana de Google que se abrió.'
+                  : 'Tus recordatorios se guardan en una carpeta oculta de tu Drive '
+                      'y aparecen en todos tus dispositivos.'),
               trailing: sync.signingIn
-                  ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                      const SizedBox(width: 8),
+                      TextButton(onPressed: sync.cancelSignIn, child: const Text('Cancelar')),
+                    ])
                   : FilledButton(onPressed: sync.signIn, child: const Text('Iniciar sesión')),
             ),
             ?error,
