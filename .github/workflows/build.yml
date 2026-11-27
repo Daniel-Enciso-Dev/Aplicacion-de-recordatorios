@@ -32,6 +32,32 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+  secretos:
+    name: Revisar datos de Google
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar secretos (sin mostrarlos)
+        env:
+          WEB_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          DESKTOP_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          ok=true
+          check() { # nombre, condición
+            if eval "$2"; then echo "::notice title=$1::correcto"; else echo "::warning title=$1::falta o tiene un formato inesperado"; ok=false; fi
+          }
+          check GOOGLE_WEB_CLIENT_ID '[[ "$WEB_ID" == *.apps.googleusercontent.com ]]'
+          check GOOGLE_DESKTOP_CLIENT_ID '[[ "$DESKTOP_ID" == *.apps.googleusercontent.com ]]'
+          check GOOGLE_DESKTOP_CLIENT_SECRET '[[ "$DESKTOP_SECRET" == GOCSPX-* ]]'
+          check ANDROID_KEYSTORE_BASE64 '[[ -n "$KEYSTORE" ]]'
+          check ANDROID_KEYSTORE_PASSWORD '[[ -n "$KEYSTORE_PASSWORD" ]]'
+          if [[ -n "$WEB_ID" && "$WEB_ID" == "$DESKTOP_ID" ]]; then
+            echo "::warning title=IDs de Google::el ID web y el de escritorio son iguales; deben ser distintos"; ok=false
+          fi
+          $ok || echo "Sin estos datos la app compila igual, pero sin sincronización."
+
   android:
     name: APK de Android
     needs: pruebas
