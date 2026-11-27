@@ -4,6 +4,8 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 
+#include <shellapi.h>
+
 #include <memory>
 
 #include "win32_window.h"
@@ -23,6 +25,18 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Ícono en la bandeja del sistema: al cerrar la ventana la app sigue
+  // corriendo ahí para sincronizar; "Salir" la cierra de verdad.
+  void AddTrayIcon();
+  void RemoveTrayIcon();
+  void ShowFromTray();
+  void ShowTrayMenu();
+
+  NOTIFYICONDATAW tray_icon_ = {};
+  bool tray_added_ = false;
+  bool quitting_ = false;
+  UINT taskbar_created_message_ = 0;
+
   // The project to run.
   flutter::DartProject project_;
 

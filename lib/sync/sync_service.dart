@@ -14,7 +14,7 @@ import 'google_auth.dart';
 /// de cada recordatorio).
 class SyncService extends ChangeNotifier {
   SyncService(this.repo, this.auth, {RemoteStore Function(http.Client client)? storeFactory})
-      : _storeFactory = storeFactory ?? DriveStore.new;
+    : _storeFactory = storeFactory ?? DriveStore.new;
 
   final Repository repo;
   final GoogleAuth auth;
@@ -100,15 +100,17 @@ class SyncService extends ChangeNotifier {
     _dirtyWhileSyncing = false;
     notifyListeners();
     try {
-      final store = _storeFactory(await auth.authorizedClient());
-      await runSync(store);
-      lastSync = repo.now();
+      await syncOnce();
       lastError = null;
-      await repo.setSetting('lastSync', lastSync!.toIso8601String());
     } on SignInFailure catch (e) {
       lastError = e.message;
     } catch (e) {
-      lastError = 'No se pudo sincronizar. Se reintentará más tarde. ($e)';
+      if (isExpiredSession(e)) {
+        lastError = GoogleAuth.signInAgainMessage;
+        await auth.signOut();
+      } else {
+        lastError = 'No se pudo sincronizar. Se reintentará más tarde. ($e)';
+      }
     } finally {
       syncing = false;
       notifyListeners();
@@ -117,9 +119,27 @@ class SyncService extends ChangeNotifier {
     if (_dirtyWhileSyncing) scheduleSoon();
   }
 
-  /// Un ciclo de sincronización: baja y fusiona lo de los demás, y sube lo propio.
+  /// Sincroniza una vez sin tocar el estado de la pantalla. La usa también la
+  /// tarea en segundo plano de Android. Devuelve cuántos cambios llegaron.
+  Future<int> syncOnce() async {
+    final store = _storeFactory(await auth.authorizedClient());
+    final changes = await runSync(store);
+    lastSync = repo.now();
+    await repo.setSetting('lastSync', lastSync!.toIso8601String());
+    return changes;
+  }
+
+  /// True si Google ya no acepta la sesión guardada (token revocado o vencido).
+  static bool isExpiredSession(Object error) {
+    final text = error.toString();
+    return text.contains('invalid_grant') || text.contains('invalid_token');
+  }
+
+  /// Un ciclo de sincronización: baja y fusiona lo de los demás, y sube lo
+  /// propio. Devuelve cuántos cambios de otros dispositivos se aplicaron.
   @visibleForTesting
-  Future<void> runSync(RemoteStore store) async {
+  Future<int> runSync(RemoteStore store) async {
+    var changes = 0;
     final myName = 'device-${await repo.deviceId()}.json';
     final files = await store.list();
 
@@ -128,7 +148,7 @@ class SyncService extends ChangeNotifier {
       final seen = await repo.getSetting(seenKey);
       if (seen != null && !f.modifiedTime.isAfter(DateTime.parse(seen))) continue;
       try {
-        await repo.importJson(await store.download(f.id));
+        changes += await repo.importJson(await store.download(f.id));
       } on FormatException {
         // Un archivo dañado no debe frenar al resto.
       }
@@ -143,6 +163,7 @@ class SyncService extends ChangeNotifier {
       await store.upload(myName, content, existingId: mine?.id);
       await repo.setSetting('uploadedHash', hash);
     }
+    return changes;
   }
 
   @override

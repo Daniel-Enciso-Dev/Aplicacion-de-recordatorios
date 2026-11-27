@@ -67,7 +67,14 @@ class Settings extends Table {
 @DriftDatabase(tables: [ReminderLists, Reminders, Settings])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
-      : super(executor ?? driftDatabase(name: 'recordatorios'));
+    : super(
+        executor ??
+            driftDatabase(
+              name: 'recordatorios',
+              // La sincronización en segundo plano de Android abre la misma base.
+              native: const DriftNativeOptions(shareAcrossIsolates: true),
+            ),
+      );
 
   @override
   int get schemaVersion => 1;

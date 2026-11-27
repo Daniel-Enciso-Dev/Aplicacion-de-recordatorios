@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:googleapis_auth/auth_io.dart' as gauth;
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -29,6 +30,11 @@ abstract class GoogleAuth {
   /// Cliente HTTP que agrega el token de acceso a cada petición.
   Future<http.Client> authorizedClient();
 
+  /// Mensaje cuando Google ya no acepta la sesión guardada.
+  static const signInAgainMessage =
+      'Google cerró tu sesión. Entra a Ajustes y vuelve a iniciar sesión. '
+      'Mientras la app esté "en prueba" en Google, esto puede pasar cada 7 días.';
+
   static GoogleAuth forPlatform() {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) return DesktopGoogleAuth();
     return AndroidGoogleAuth();
@@ -48,12 +54,22 @@ const _scopes = [GoogleConfig.driveAppDataScope];
 // ---------------------------------------------------------------- Android
 
 class AndroidGoogleAuth implements GoogleAuth {
+  AndroidGoogleAuth({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
+
+  final FlutterSecureStorage _storage;
   final _signIn = GoogleSignIn.instance;
   GoogleSignInAccount? _account;
+
+  /// Cuenta recordada. Permite pedir permisos sin mostrar nada, incluso desde
+  /// la sincronización en segundo plano, donde no hay ventana.
+  ({String id, String email})? _saved;
   bool _initialized = false;
 
+  static const _idKey = 'google_account_id';
+  static const _emailKey = 'google_email';
+
   @override
-  String? get email => _account?.email;
+  String? get email => _account?.email ?? _saved?.email;
 
   @override
   bool get configured => GoogleConfig.webClientId.isNotEmpty;
@@ -64,12 +80,37 @@ class AndroidGoogleAuth implements GoogleAuth {
     _initialized = true;
   }
 
+  Future<void> _loadSaved() async {
+    final id = await _storage.read(key: _idKey);
+    final mail = await _storage.read(key: _emailKey);
+    _saved = id == null || mail == null ? null : (id: id, email: mail);
+  }
+
+  Future<void> _remember(GoogleSignInAccount account) async {
+    _saved = (id: account.id, email: account.email);
+    await _storage.write(key: _idKey, value: account.id);
+    await _storage.write(key: _emailKey, value: account.email);
+  }
+
   @override
   Future<void> restore() async {
     if (!configured) return;
     await _init();
-    final future = _signIn.attemptLightweightAuthentication();
-    _account = future == null ? null : await future;
+    await _loadSaved();
+    try {
+      final future = _signIn.attemptLightweightAuthentication();
+      _account = future == null ? null : await future;
+    } catch (_) {
+      _account = null; // Sin ventana (segundo plano) o sin red: se usa la cuenta recordada.
+    }
+    if (_account != null) await _remember(_account!);
+  }
+
+  /// Versión para segundo plano: solo lee la cuenta recordada, sin ventanas.
+  Future<void> restoreInBackground() async {
+    if (!configured) return;
+    await _init();
+    await _loadSaved();
   }
 
   @override
@@ -79,13 +120,12 @@ class AndroidGoogleAuth implements GoogleAuth {
     try {
       _account = await _signIn.authenticate();
       await _account!.authorizationClient.authorizeScopes(_scopes);
+      await _remember(_account!);
     } on GoogleSignInException catch (e) {
       _account = null;
       throw SignInFailure(switch (e.code) {
-        GoogleSignInExceptionCode.canceled =>
-          'Se canceló el inicio de sesión. Si elegiste una cuenta y aun así sale esto, revisa la huella SHA-1 en Google Cloud.',
-        GoogleSignInExceptionCode.clientConfigurationError ||
-        GoogleSignInExceptionCode.providerConfigurationError =>
+        GoogleSignInExceptionCode.canceled => 'Se canceló el inicio de sesión. Si elegiste una cuenta y aun así sale esto, revisa la huella SHA-1 en Google Cloud.',
+        GoogleSignInExceptionCode.clientConfigurationError || GoogleSignInExceptionCode.providerConfigurationError =>
           'Google rechazó la configuración de la app (${e.description ?? e.code.name}).',
         _ => 'No se pudo iniciar sesión: ${e.description ?? e.code.name}',
       });
@@ -97,15 +137,34 @@ class AndroidGoogleAuth implements GoogleAuth {
     await _init();
     await _signIn.disconnect();
     _account = null;
+    _saved = null;
+    await _storage.delete(key: _idKey);
+    await _storage.delete(key: _emailKey);
   }
 
   @override
   Future<http.Client> authorizedClient() async {
     final account = _account;
-    if (account == null) throw const SignInFailure('No hay sesión de Google.');
+    final saved = _saved;
+    if (account == null && saved == null) throw const SignInFailure('No hay sesión de Google.');
     return _HeaderClient(() async {
-      final headers = await account.authorizationClient.authorizationHeaders(_scopes);
-      if (headers == null) throw const SignInFailure('Google pide volver a dar permiso. Entra a Ajustes > Cuenta.');
+      Map<String, String>? headers;
+      if (account != null) {
+        headers = await account.authorizationClient.authorizationHeaders(_scopes);
+      } else {
+        final tokens = await GoogleSignInPlatform.instance.clientAuthorizationTokensForScopes(
+          ClientAuthorizationTokensForScopesParameters(
+            request: AuthorizationRequestDetails(
+              scopes: _scopes,
+              userId: saved!.id,
+              email: saved.email,
+              promptIfUnauthorized: false,
+            ),
+          ),
+        );
+        if (tokens != null) headers = {'Authorization': 'Bearer ${tokens.accessToken}'};
+      }
+      if (headers == null) throw const SignInFailure(GoogleAuth.signInAgainMessage);
       return headers;
     });
   }
@@ -166,15 +225,18 @@ class DesktopGoogleAuth implements GoogleAuth {
   @override
   Future<void> signIn() async {
     if (!configured) throw const SignInFailure('Esta versión de la app no tiene configurado Google.');
-    final client = await gauth.clientViaUserConsent(
-      _clientId,
-      [..._scopes, 'openid', 'email'],
-      (url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-    ).timeout(
-      const Duration(minutes: 5),
-      onTimeout: () => throw const SignInFailure(
-          'No llegó la respuesta de Google. Si el navegador mostró un error, revisa la configuración y vuelve a intentarlo.'),
-    );
+    final client = await gauth
+        .clientViaUserConsent(_clientId, [
+          ..._scopes,
+          'openid',
+          'email',
+        ], (url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication))
+        .timeout(
+          const Duration(minutes: 5),
+          onTimeout: () => throw const SignInFailure(
+            'No llegó la respuesta de Google. Si el navegador mostró un error, revisa la configuración y vuelve a intentarlo.',
+          ),
+        );
     _attach(client);
     await _save(client.credentials);
     try {

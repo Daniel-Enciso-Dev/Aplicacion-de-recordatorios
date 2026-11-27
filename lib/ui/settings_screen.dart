@@ -18,6 +18,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool? _exactOn;
 
   bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   @override
   void initState() {
@@ -68,9 +69,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final app = context.watch<AppController>();
     final scheme = Theme.of(context).colorScheme;
     Widget header(String text) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-          child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: scheme.primary)),
-        );
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+      child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: scheme.primary)),
+    );
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
@@ -112,9 +113,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListTile(
             leading: const Icon(Icons.alarm),
             title: const Text('Alarmas exactas'),
-            subtitle: Text(_exactOn == true
-                ? 'Permitido: los avisos suenan a la hora justa'
-                : 'Sin permiso: Android puede retrasar los avisos unos minutos'),
+            subtitle: Text(
+              _exactOn == true
+                  ? 'Permitido: los avisos suenan a la hora justa'
+                  : 'Sin permiso: Android puede retrasar los avisos unos minutos',
+            ),
             trailing: _exactOn == true
                 ? null
                 : FilledButton.tonal(
@@ -126,6 +129,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
           ),
         ],
+        if (_isWindows)
+          SwitchListTile(
+            secondary: const Icon(Icons.power_settings_new),
+            title: const Text('Iniciar con Windows'),
+            subtitle: const Text(
+              'Al cerrar la ventana, la app sigue en la bandeja del sistema (junto al reloj) '
+              'para sincronizar. Para cerrarla del todo: clic derecho en su ícono > Salir.',
+            ),
+            value: app.startWithWindows,
+            onChanged: app.setStartWithWindows,
+          ),
         header('Apariencia'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -179,59 +193,69 @@ class AccountSection extends StatelessWidget {
             enabled: false,
             leading: Icon(Icons.cloud_off_outlined),
             title: Text('Sincronización no disponible'),
-            subtitle: Text('Esta versión se compiló sin los datos de Google. '
-                'Los recordatorios se guardan solo en este dispositivo.'),
+            subtitle: Text(
+              'Esta versión se compiló sin los datos de Google. '
+              'Los recordatorios se guardan solo en este dispositivo.',
+            ),
           );
         }
         if (!sync.signedIn) {
-          return Column(children: [
-            ListTile(
-              leading: const Icon(Icons.cloud_outlined),
-              title: const Text('Sincronizar con Google Drive'),
-              subtitle: Text(sync.signingIn
-                  ? 'Termina de entrar en la ventana de Google que se abrió.'
-                  : 'Tus recordatorios se guardan en una carpeta oculta de tu Drive '
-                      'y aparecen en todos tus dispositivos.'),
-              trailing: sync.signingIn
-                  ? Row(mainAxisSize: MainAxisSize.min, children: [
-                      const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                      const SizedBox(width: 8),
-                      TextButton(onPressed: sync.cancelSignIn, child: const Text('Cancelar')),
-                    ])
-                  : FilledButton(onPressed: sync.signIn, child: const Text('Iniciar sesión')),
-            ),
-            ?error,
-          ]);
+          return Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.cloud_outlined),
+                title: const Text('Sincronizar con Google Drive'),
+                subtitle: Text(
+                  sync.signingIn
+                      ? 'Termina de entrar en la ventana de Google que se abrió.'
+                      : 'Tus recordatorios se guardan en una carpeta oculta de tu Drive '
+                            'y aparecen en todos tus dispositivos.',
+                ),
+                trailing: sync.signingIn
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                          const SizedBox(width: 8),
+                          TextButton(onPressed: sync.cancelSignIn, child: const Text('Cancelar')),
+                        ],
+                      )
+                    : FilledButton(onPressed: sync.signIn, child: const Text('Iniciar sesión')),
+              ),
+              ?error,
+            ],
+          );
         }
         final last = sync.lastSync;
         final status = sync.syncing
             ? 'Sincronizando...'
             : last == null
-                ? 'Todavía no se sincroniza'
-                : 'Última sincronización: ${formatDue(last, DateTime.now())}';
-        return Column(children: [
-          ListTile(
-            leading: const Icon(Icons.account_circle_outlined),
-            title: Text(sync.email ?? 'Cuenta de Google'),
-            subtitle: Text(status),
-            trailing: PopupMenuButton<String>(
-              tooltip: 'Opciones de la cuenta',
-              onSelected: (v) async {
-                if (v == 'out') await sync.signOut();
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'out', child: Text('Cerrar sesión')),
-              ],
+            ? 'Todavía no se sincroniza'
+            : 'Última sincronización: ${formatDue(last, DateTime.now())}';
+        return Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.account_circle_outlined),
+              title: Text(sync.email ?? 'Cuenta de Google'),
+              subtitle: Text(status),
+              trailing: PopupMenuButton<String>(
+                tooltip: 'Opciones de la cuenta',
+                onSelected: (v) async {
+                  if (v == 'out') await sync.signOut();
+                },
+                itemBuilder: (_) => const [PopupMenuItem(value: 'out', child: Text('Cerrar sesión'))],
+              ),
             ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.sync),
-            title: const Text('Sincronizar ahora'),
-            enabled: !sync.syncing,
-            onTap: sync.syncNow,
-          ),
-          ?error,
-        ]);
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: const Text('Sincronizar ahora'),
+              subtitle: const Text('También se sincroniza sola cada rato, aunque la app esté cerrada.'),
+              enabled: !sync.syncing,
+              onTap: sync.syncNow,
+            ),
+            ?error,
+          ],
+        );
       },
     );
   }
