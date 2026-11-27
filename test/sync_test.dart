@@ -22,7 +22,7 @@ class Device {
   late final SyncService sync;
   DateTime now = DateTime(2026, 11, 27, 12);
 
-  Future<void> run() => sync.runSync(store);
+  Future<int> run() => sync.runSync(store);
   Future<List<Reminder>> reminders() => repo.watchReminders().first;
 }
 
@@ -72,14 +72,16 @@ void main() {
     await pc.run();
 
     pc.now = DateTime(2026, 11, 27, 13);
-    await pc.repo.updateReminder(id,
-        title: 'Llamar al dentista mañana',
-        notes: '',
-        dueAt: null,
-        timeZone: '',
-        rule: const RepeatRule(Repeat.none),
-        listId: null,
-        priority: 0);
+    await pc.repo.updateReminder(
+      id,
+      title: 'Llamar al dentista mañana',
+      notes: '',
+      dueAt: null,
+      timeZone: '',
+      rule: const RepeatRule(Repeat.none),
+      listId: null,
+      priority: 0,
+    );
     await pc.run();
     await phone.run();
     expect((await phone.reminders()).single.title, 'Llamar al dentista mañana');
@@ -135,8 +137,16 @@ void main() {
     await pc.run();
     phone.now = pc.now = DateTime(2026, 11, 27, 14);
     for (final (d, title) in [(phone, 'Del teléfono'), (pc, 'De la PC')]) {
-      await d.repo.updateReminder(id,
-          title: title, notes: '', dueAt: null, timeZone: '', rule: const RepeatRule(Repeat.none), listId: null, priority: 0);
+      await d.repo.updateReminder(
+        id,
+        title: title,
+        notes: '',
+        dueAt: null,
+        timeZone: '',
+        rule: const RepeatRule(Repeat.none),
+        listId: null,
+        priority: 0,
+      );
     }
     await phone.run();
     await pc.run();
@@ -153,10 +163,21 @@ void main() {
     expect(sync.signingIn, isFalse);
     expect(sync.lastError, isNull);
   });
+
+  test('runSync cuenta los cambios que llegan de otros dispositivos', () async {
+    await pc.repo.createReminder(title: 'Pagar luz');
+    await pc.run();
+    expect(await phone.run(), greaterThan(0));
+    expect(await phone.run(), 0); // Ya no hay nada nuevo.
+  });
+
+  test('reconoce cuando Google cerró la sesión', () {
+    expect(SyncService.isExpiredSession(Exception('400 {"error": "invalid_grant"}')), isTrue);
+    expect(SyncService.isExpiredSession(Exception('SocketException: sin red')), isFalse);
+  });
 }
 
 class _HangingAuth extends FakeAuth {
   @override
   Future<void> signIn() => Completer<void>().future; // Google nunca responde.
 }
-

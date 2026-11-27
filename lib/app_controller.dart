@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'data/database.dart';
 import 'data/repository.dart';
 import 'logic/schedule.dart';
+import 'background/background_sync.dart';
 import 'services/notification_service.dart';
+import 'services/windows_startup.dart';
 import 'sync/sync_service.dart';
 
 /// Estado global de la app: datos, ajustes y avisos.
@@ -19,6 +21,7 @@ class AppController extends ChangeNotifier {
 
   ThemeMode themeMode = ThemeMode.system;
   int snoozeMinutes = 10;
+  bool startWithWindows = true;
 
   StreamSubscription<List<Reminder>>? _sub;
   StreamSubscription<List<ReminderList>>? _listsSub;
@@ -49,7 +52,30 @@ class AppController extends ChangeNotifier {
     });
     _listsSub = repo.watchLists().listen((_) => sync.scheduleSoon());
     await sync.start();
+    await _startBackgroundWork();
     notifyListeners();
+  }
+
+  /// Android: tarea periódica que sincroniza con la app cerrada.
+  /// Windows: arrancar con el sistema, oculta en la bandeja.
+  Future<void> _startBackgroundWork() async {
+    try {
+      if (BackgroundSync.supported) await BackgroundSync.register();
+      if (WindowsStartup.supported) {
+        startWithWindows = await repo.getSetting('startWithWindows') != '0';
+        // Se vuelve a escribir siempre por si la app cambió de carpeta.
+        if (startWithWindows) await WindowsStartup.setEnabled(true);
+      }
+    } catch (_) {
+      // Si falla, la app sigue funcionando; solo sincroniza mientras está abierta.
+    }
+  }
+
+  Future<void> setStartWithWindows(bool enabled) async {
+    startWithWindows = enabled;
+    notifyListeners();
+    await repo.setSetting('startWithWindows', enabled ? '1' : '0');
+    await WindowsStartup.setEnabled(enabled);
   }
 
   void _scheduleSoon() {
