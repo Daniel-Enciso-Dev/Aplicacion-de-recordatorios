@@ -6,13 +6,15 @@ import 'app_controller.dart';
 import 'data/database.dart';
 import 'data/repository.dart';
 import 'services/notification_service.dart';
+import 'sync/google_auth.dart';
+import 'sync/sync_service.dart';
 import 'ui/home_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('es');
   final repo = Repository(AppDatabase());
-  final controller = AppController(repo, NotificationService(repo));
+  final controller = AppController(repo, NotificationService(repo), SyncService(repo, GoogleAuth.forPlatform()));
   await controller.start();
   runApp(RecordatoriosApp(controller: controller));
 }

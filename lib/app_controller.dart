@@ -6,19 +6,22 @@ import 'data/database.dart';
 import 'data/repository.dart';
 import 'logic/schedule.dart';
 import 'services/notification_service.dart';
+import 'sync/sync_service.dart';
 
 /// Estado global de la app: datos, ajustes y avisos.
 class AppController extends ChangeNotifier {
-  AppController(this.repo, this.notifications);
+  AppController(this.repo, this.notifications, this.sync);
 
   final Repository repo;
   final NotificationService notifications;
+  final SyncService sync;
   final navigatorKey = GlobalKey<NavigatorState>();
 
   ThemeMode themeMode = ThemeMode.system;
   int snoozeMinutes = 10;
 
   StreamSubscription<List<Reminder>>? _sub;
+  StreamSubscription<List<ReminderList>>? _listsSub;
   Timer? _debounce;
 
   /// Se usa al abrir un recordatorio desde una notificación.
@@ -38,8 +41,14 @@ class AppController extends ChangeNotifier {
 
     notifications.onAction = _onAlertAction;
     await notifications.init();
-    // Reprograma los avisos cada vez que cambian los recordatorios.
-    _sub = repo.watchReminders().listen((_) => _scheduleSoon());
+    // Reprograma los avisos cada vez que cambian los recordatorios
+    // y avisa a la sincronización para subir los cambios.
+    _sub = repo.watchReminders().listen((_) {
+      _scheduleSoon();
+      sync.scheduleSoon();
+    });
+    _listsSub = repo.watchLists().listen((_) => sync.scheduleSoon());
+    await sync.start();
     notifyListeners();
   }
 
@@ -83,9 +92,14 @@ class AppController extends ChangeNotifier {
     await repo.setSetting('snoozeMinutes', '$minutes');
   }
 
+  /// Al volver a la app se sincroniza para traer lo hecho en otros dispositivos.
+  void onResumed() => sync.syncNow();
+
   @override
   void dispose() {
+    sync.dispose();
     _sub?.cancel();
+    _listsSub?.cancel();
     _debounce?.cancel();
     super.dispose();
   }

@@ -4,12 +4,12 @@ App de recordatorios para **Android** y **Windows**, hecha con Flutter. Los dato
 
 Diseño completo: [documento de diseño](https://claude.ai/artifact/DLPCuPNteboFeTBBPdXj5B).
 
-## Estado: etapa 1 (app local)
+## Estado
 
 | Etapa | Qué incluye | Estado |
 | --- | --- | --- |
 | 1. App local | Recordatorios, listas, repeticiones, avisos con Completar y Posponer | Hecha |
-| 2. Inicio de sesión y Drive | OAuth en Android y Windows, subir y bajar el archivo de cada dispositivo | Pendiente |
+| 2. Inicio de sesión y Drive | OAuth en Android y Windows, subir y bajar el archivo de cada dispositivo, fusión por recordatorio | Hecha (falta [configurar Google](docs/configurar-google.md)) |
 | 3. Sincronización completa | Fusión entre dispositivos, segundo plano, reprogramar avisos | Pendiente |
 | 4. Google Calendar | Calendario "Recordatorios" con un evento por recordatorio | Pendiente |
 
@@ -19,7 +19,8 @@ Diseño completo: [documento de diseño](https://claude.ai/artifact/DLPCuPNteboF
 - **Listas:** Todos, Sin lista y tus listas con color; búsqueda y "Mostrar completados". En Windows, listas y recordatorios lado a lado.
 - **Crear / editar:** título, notas, fecha y hora, repetición (diaria, semanal con días, mensual, anual), lista y prioridad alta.
 - **Avisos:** notificaciones programadas en el sistema, con botones **Completar** y **Posponer**. Completar un recordatorio que se repite lo mueve a su próxima fecha.
-- **Ajustes:** tiempo de posponer, permisos de Android, tema claro u oscuro, copia de seguridad en JSON por portapapeles.
+- **Sincronización con Google Drive:** inicia sesión en Ajustes; cada dispositivo guarda su archivo en la carpeta oculta de la app en tu Drive y fusiona los de los demás (gana el cambio más reciente). Se sincroniza al abrir la app, unos segundos después de cada cambio y cada 15 minutos mientras está abierta.
+- **Ajustes:** cuenta de Google, tiempo de posponer, permisos de Android, tema claro u oscuro, copia de seguridad en JSON por portapapeles.
 
 ## Descargar la app
 
@@ -36,7 +37,9 @@ Requisitos: Flutter 3.50 o superior.
 
 ```bash
 flutter pub get
-flutter run -d windows        # o con un teléfono Android conectado
+flutter run -d windows \
+  --dart-define=GOOGLE_DESKTOP_CLIENT_ID=... --dart-define=GOOGLE_DESKTOP_CLIENT_SECRET=...
+flutter run -d <telefono> --dart-define=GOOGLE_WEB_CLIENT_ID=...
 flutter test                  # pruebas
 dart run build_runner build   # si cambias lib/data/database.dart
 ```
@@ -52,6 +55,9 @@ lib/
   logic/recurrence.dart         cálculo de repeticiones
   logic/schedule.dart           qué avisos programar
   services/notification_service.dart   avisos de Android y Windows
+  sync/google_auth.dart         inicio de sesión (Android: cuentas del sistema; Windows: navegador)
+  sync/drive_store.dart         lectura y escritura en appDataFolder de Drive
+  sync/sync_service.dart        ciclo de sincronización
   ui/                           pantallas
 test/                           pruebas
 ```
