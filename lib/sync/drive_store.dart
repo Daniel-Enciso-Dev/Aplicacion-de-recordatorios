@@ -20,6 +20,12 @@ abstract class RemoteStore {
 
   /// Crea o reemplaza el archivo con ese nombre.
   Future<void> upload(String name, String content, {String? existingId});
+
+  /// Lee un archivo compartido por nombre (por ejemplo `calendar.json`), o null.
+  Future<String?> readNamed(String name);
+
+  /// Crea o reemplaza un archivo compartido por nombre.
+  Future<void> writeNamed(String name, String content);
 }
 
 /// Implementación real sobre la carpeta `appDataFolder` de Google Drive.
@@ -48,6 +54,26 @@ class DriveStore implements RemoteStore {
     } while (page != null);
     return result;
   }
+
+  Future<String?> _idOf(String name) async {
+    final res = await _api.files.list(
+      spaces: 'appDataFolder',
+      q: "name = '$name' and trashed = false",
+      $fields: 'files(id)',
+      pageSize: 1,
+    );
+    final files = res.files ?? const <drive.File>[];
+    return files.isEmpty ? null : files.first.id;
+  }
+
+  @override
+  Future<String?> readNamed(String name) async {
+    final id = await _idOf(name);
+    return id == null ? null : download(id);
+  }
+
+  @override
+  Future<void> writeNamed(String name, String content) async => upload(name, content, existingId: await _idOf(name));
 
   @override
   Future<String> download(String id) async {

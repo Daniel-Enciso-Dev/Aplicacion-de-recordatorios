@@ -14,7 +14,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('es');
   final repo = Repository(AppDatabase());
-  final controller = AppController(repo, NotificationService(repo), SyncService(repo, GoogleAuth.forPlatform()));
+  final notifications = NotificationService(repo);
+  final sync = SyncService(repo, GoogleAuth.forPlatform(), timeZone: () => notifications.timeZone);
+  final controller = AppController(repo, notifications, sync);
   await controller.start();
   runApp(RecordatoriosApp(controller: controller));
 }

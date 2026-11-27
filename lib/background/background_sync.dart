@@ -44,12 +44,10 @@ void callbackDispatcher() {
       await auth.restoreInBackground();
       if (auth.email == null) return true; // Sin sesión: nada que hacer.
 
-      final changes = await SyncService(repo, auth).syncOnce();
-      if (changes > 0) {
-        final notifications = NotificationService(repo);
-        await notifications.init();
-        await notifications.rescheduleAll();
-      }
+      final notifications = NotificationService(repo);
+      await notifications.init(); // También deja lista la zona horaria para Calendar.
+      final changes = await SyncService(repo, auth, timeZone: () => notifications.timeZone).syncOnce();
+      if (changes > 0) await notifications.rescheduleAll();
       return true;
     } on SignInFailure {
       return true; // Hay que volver a entrar desde la app; reintentar no ayuda.

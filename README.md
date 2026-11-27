@@ -10,8 +10,8 @@ Diseño completo: [documento de diseño](https://claude.ai/artifact/DLPCuPNteboF
 | --- | --- | --- |
 | 1. App local | Recordatorios, listas, repeticiones, avisos con Completar y Posponer | Hecha |
 | 2. Inicio de sesión y Drive | OAuth en Android y Windows, subir y bajar el archivo de cada dispositivo, fusión por recordatorio | Hecha (falta [configurar Google](docs/configurar-google.md)) |
-| 3. Sincronización completa | Fusión entre dispositivos, segundo plano, reprogramar avisos | Pendiente |
-| 4. Google Calendar | Calendario "Recordatorios" con un evento por recordatorio | Pendiente |
+| 3. Sincronización completa | Fusión entre dispositivos, segundo plano, reprogramar avisos | Hecha |
+| 4. Google Calendar | Calendario "Recordatorios" con un evento por recordatorio (los completados se quitan) | Hecha |
 
 ### Qué hace hoy
 

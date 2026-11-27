@@ -9,7 +9,7 @@ import 'package:recordatorios/sync/google_auth.dart';
 
 AppDatabase memoryDb() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-  return     AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
+  return AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
 }
 
 /// Servicio de avisos que no toca el sistema operativo; cuenta reprogramaciones.
@@ -51,8 +51,13 @@ class FakeAuth implements GoogleAuth {
   Future<void> signIn() async => signedInAs = 'daniel@example.com';
   @override
   Future<void> signOut() async => signedInAs = null;
+  bool calendar = false;
   @override
-  Future<http.Client> authorizedClient() async => http.Client();
+  bool get hasCalendar => signedInAs != null && calendar;
+  @override
+  Future<void> connectCalendar() async => calendar = true;
+  @override
+  Future<http.Client> authorizedClient({bool calendar = false}) async => http.Client();
 }
 
 /// Carpeta de Drive en memoria compartida entre "dispositivos".
@@ -64,8 +69,8 @@ class MemoryStore implements RemoteStore {
 
   @override
   Future<List<RemoteFile>> list() async => [
-        for (final e in files.entries) RemoteFile(id: e.key, name: e.value.name, modifiedTime: e.value.modified),
-      ];
+    for (final e in files.entries) RemoteFile(id: e.key, name: e.value.name, modifiedTime: e.value.modified),
+  ];
 
   @override
   Future<String> download(String id) async => files[id]!.content;
@@ -75,5 +80,15 @@ class MemoryStore implements RemoteStore {
     uploads++;
     _clock = _clock.add(const Duration(seconds: 1));
     files[existingId ?? 'file${_ids++}'] = (name: name, content: content, modified: _clock);
+  }
+
+  @override
+  Future<String?> readNamed(String name) async =>
+      files.values.where((f) => f.name == name).map((f) => f.content).firstOrNull;
+
+  @override
+  Future<void> writeNamed(String name, String content) async {
+    final id = files.entries.where((e) => e.value.name == name).map((e) => e.key).firstOrNull;
+    await upload(name, content, existingId: id);
   }
 }

@@ -119,6 +119,9 @@ class Repository {
   Future<List<Reminder>> activeReminders() =>
       (db.select(db.reminders)..where((r) => r.deleted.equals(false) & r.completed.equals(false))).get();
 
+  /// Todos, incluidos completados y borrados (para copiar el estado a Calendar).
+  Future<List<Reminder>> allReminders() => db.select(db.reminders).get();
+
   Future<Reminder?> reminderById(String id) =>
       (db.select(db.reminders)..where((r) => r.id.equals(id))).getSingleOrNull();
 

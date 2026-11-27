@@ -27,13 +27,22 @@ abstract class GoogleAuth {
 
   Future<void> signOut();
 
-  /// Cliente HTTP que agrega el token de acceso a cada petición.
-  Future<http.Client> authorizedClient();
+  /// True si la cuenta dio permiso para el calendario "Recordatorios".
+  bool get hasCalendar;
+
+  /// Pide el permiso de Google Calendar a una cuenta que ya inició sesión.
+  Future<void> connectCalendar();
+
+  /// Cliente HTTP que agrega el token de acceso a cada petición: para Drive,
+  /// o para Calendar si [calendar] es true.
+  Future<http.Client> authorizedClient({bool calendar = false});
 
   /// Mensaje cuando Google ya no acepta la sesión guardada.
   static const signInAgainMessage =
       'Google cerró tu sesión. Entra a Ajustes y vuelve a iniciar sesión. '
       'Mientras la app esté "en prueba" en Google, esto puede pasar cada 7 días.';
+
+  static const calendarPermissionMessage = 'Falta el permiso de Google Calendar. Entra a Ajustes > Conectar Calendar.';
 
   static GoogleAuth forPlatform() {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) return DesktopGoogleAuth();
@@ -50,6 +59,7 @@ class SignInFailure implements Exception {
 }
 
 const _scopes = [GoogleConfig.driveAppDataScope];
+const _calendarScopes = [GoogleConfig.calendarScope];
 
 // ---------------------------------------------------------------- Android
 
@@ -67,6 +77,11 @@ class AndroidGoogleAuth implements GoogleAuth {
 
   static const _idKey = 'google_account_id';
   static const _emailKey = 'google_email';
+  static const _calendarKey = 'google_calendar';
+  bool _calendar = false;
+
+  @override
+  bool get hasCalendar => email != null && _calendar;
 
   @override
   String? get email => _account?.email ?? _saved?.email;
@@ -84,6 +99,7 @@ class AndroidGoogleAuth implements GoogleAuth {
     final id = await _storage.read(key: _idKey);
     final mail = await _storage.read(key: _emailKey);
     _saved = id == null || mail == null ? null : (id: id, email: mail);
+    _calendar = await _storage.read(key: _calendarKey) == '1';
   }
 
   Future<void> _remember(GoogleSignInAccount account) async {
@@ -119,8 +135,9 @@ class AndroidGoogleAuth implements GoogleAuth {
     await _init();
     try {
       _account = await _signIn.authenticate();
-      await _account!.authorizationClient.authorizeScopes(_scopes);
+      await _account!.authorizationClient.authorizeScopes([..._scopes, ..._calendarScopes]);
       await _remember(_account!);
+      await _setCalendar(true);
     } on GoogleSignInException catch (e) {
       _account = null;
       throw SignInFailure(switch (e.code) {
@@ -132,9 +149,30 @@ class AndroidGoogleAuth implements GoogleAuth {
     }
   }
 
+  Future<void> _setCalendar(bool on) async {
+    _calendar = on;
+    await _storage.write(key: _calendarKey, value: on ? '1' : '0');
+  }
+
+  @override
+  Future<void> connectCalendar() async {
+    final account = _account;
+    if (account == null) {
+      await signIn(); // Sin la ventana de cuentas a mano: se entra de nuevo con todos los permisos.
+      return;
+    }
+    try {
+      await account.authorizationClient.authorizeScopes(_calendarScopes);
+      await _setCalendar(true);
+    } on GoogleSignInException catch (e) {
+      throw SignInFailure('No se dio permiso para Calendar (${e.description ?? e.code.name}).');
+    }
+  }
+
   @override
   Future<void> signOut() async {
     await _init();
+    await _setCalendar(false);
     await _signIn.disconnect();
     _account = null;
     _saved = null;
@@ -143,19 +181,20 @@ class AndroidGoogleAuth implements GoogleAuth {
   }
 
   @override
-  Future<http.Client> authorizedClient() async {
+  Future<http.Client> authorizedClient({bool calendar = false}) async {
     final account = _account;
     final saved = _saved;
+    final scopes = calendar ? _calendarScopes : _scopes;
     if (account == null && saved == null) throw const SignInFailure('No hay sesión de Google.');
     return _HeaderClient(() async {
       Map<String, String>? headers;
       if (account != null) {
-        headers = await account.authorizationClient.authorizationHeaders(_scopes);
+        headers = await account.authorizationClient.authorizationHeaders(scopes);
       } else {
         final tokens = await GoogleSignInPlatform.instance.clientAuthorizationTokensForScopes(
           ClientAuthorizationTokensForScopesParameters(
             request: AuthorizationRequestDetails(
-              scopes: _scopes,
+              scopes: scopes,
               userId: saved!.id,
               email: saved.email,
               promptIfUnauthorized: false,
@@ -163,6 +202,10 @@ class AndroidGoogleAuth implements GoogleAuth {
           ),
         );
         if (tokens != null) headers = {'Authorization': 'Bearer ${tokens.accessToken}'};
+      }
+      if (headers == null && calendar) {
+        await _setCalendar(false);
+        throw const SignInFailure(GoogleAuth.calendarPermissionMessage);
       }
       if (headers == null) throw const SignInFailure(GoogleAuth.signInAgainMessage);
       return headers;
@@ -228,6 +271,7 @@ class DesktopGoogleAuth implements GoogleAuth {
     final client = await gauth
         .clientViaUserConsent(_clientId, [
           ..._scopes,
+          ..._calendarScopes,
           'openid',
           'email',
         ], (url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication))
@@ -267,9 +311,17 @@ class DesktopGoogleAuth implements GoogleAuth {
   }
 
   @override
-  Future<http.Client> authorizedClient() async {
+  bool get hasCalendar => _client?.credentials.scopes.contains(GoogleConfig.calendarScope) ?? false;
+
+  /// En Windows se vuelve a pasar por el navegador pidiendo todos los permisos.
+  @override
+  Future<void> connectCalendar() => signIn();
+
+  @override
+  Future<http.Client> authorizedClient({bool calendar = false}) async {
     final client = _client;
     if (client == null) throw const SignInFailure('No hay sesión de Google.');
+    if (calendar && !hasCalendar) throw const SignInFailure(GoogleAuth.calendarPermissionMessage);
     return client;
   }
 }
