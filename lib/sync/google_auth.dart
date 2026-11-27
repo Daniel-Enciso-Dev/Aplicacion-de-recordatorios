@@ -271,6 +271,7 @@ class DesktopGoogleAuth implements GoogleAuth {
     final client = await gauth
         .clientViaUserConsent(_clientId, [
           ..._scopes,
+          ..._calendarScopes,
           'openid',
           'email',
         ], (url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication))
