@@ -2,16 +2,16 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-/// Hace que la app arranque con Windows, oculta en la bandeja, para que la
-/// sincronización siga corriendo. Usa la clave Run del usuario (no pide permisos
-/// de administrador).
+/// Hace que la app arranque con Windows con su ventana abierta; al cerrarla
+/// queda en la bandeja y la sincronización sigue corriendo. Usa la clave Run
+/// del usuario (no pide permisos de administrador).
 class WindowsStartup {
   static const _key = r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
   static const _value = 'Recordatorios';
 
   static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
-  static String get _command => '"${Platform.resolvedExecutable}" --minimized';
+  static String get _command => '"${Platform.resolvedExecutable}"';
 
   static Future<bool> isEnabled() async {
     if (!supported) return false;
