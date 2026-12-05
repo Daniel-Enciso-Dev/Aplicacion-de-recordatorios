@@ -140,6 +140,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: app.startWithWindows,
             onChanged: app.setStartWithWindows,
           ),
+        if (_isWindows) ...[
+          SwitchListTile(
+            secondary: const Icon(Icons.widgets_outlined),
+            title: const Text('Al iniciar, mostrar solo el widget'),
+            subtitle: const Text(
+              'En vez de la ventana completa se abre una ventanita en la esquina superior derecha '
+              'con los pendientes de hoy. Se mueve arrastrando su barra de arriba.',
+            ),
+            value: app.widgetOnStart,
+            onChanged: app.startWithWindows ? app.setWidgetOnStart : null,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.push_pin_outlined),
+            title: const Text('Widget siempre encima'),
+            subtitle: const Text('El widget se queda visible sobre las demás ventanas.'),
+            value: app.widgetOnTop,
+            onChanged: app.setWidgetOnTop,
+          ),
+          ListTile(
+            leading: const Icon(Icons.picture_in_picture_alt_outlined),
+            title: const Text('Widget de escritorio'),
+            subtitle: const Text('También desde el ícono de la bandeja: clic derecho > Mostrar widget.'),
+            trailing: FilledButton.tonal(onPressed: app.showDesktopWidget, child: const Text('Mostrar')),
+          ),
+        ],
         header('Apariencia'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),

@@ -29,7 +29,13 @@ class _HomeShellState extends State<HomeShell> {
       final r = await app.repo.reminderById(id);
       if (r != null && mounted) await openEditor(context, reminder: r);
     };
-    WidgetsBinding.instance.addPostFrameCallback((_) => _askPermissionOnce());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _askPermissionOnce();
+      // Viene del widget de escritorio con un recordatorio para abrir.
+      final pending = app.pendingReminderId;
+      app.pendingReminderId = null;
+      if (pending != null) app.openReminder?.call(pending);
+    });
     _lifecycle = AppLifecycleListener(onResume: app.onResumed);
   }
 
@@ -90,7 +96,10 @@ class _HomeShellState extends State<HomeShell> {
             ),
             const VerticalDivider(width: 1),
             Expanded(
-              child: Scaffold(appBar: AppBar(title: Text(_titles[_index])), body: body),
+              child: Scaffold(
+                appBar: AppBar(title: Text(_titles[_index])),
+                body: body,
+              ),
             ),
           ],
         ),
@@ -104,8 +113,7 @@ class _HomeShellState extends State<HomeShell> {
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: [
-          for (final d in destinations)
-            NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
+          for (final d in destinations) NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
         ],
       ),
     );

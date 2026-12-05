@@ -13,9 +13,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Recordatorios");
     if (existing != nullptr) {
-      ::ShowWindow(existing, SW_SHOW);
-      ::ShowWindow(existing, SW_RESTORE);
-      ::SetForegroundWindow(existing);
+      // Que la otra copia pueda pasar al frente (y salir del modo widget).
+      DWORD process_id = 0;
+      ::GetWindowThreadProcessId(existing, &process_id);
+      ::AllowSetForegroundWindow(process_id);
+      ::PostMessageW(existing, kShowAppMessage, 0, 0);
     }
     return EXIT_SUCCESS;
   }
