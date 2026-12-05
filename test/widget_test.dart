@@ -10,12 +10,21 @@ import 'helpers.dart';
 void main() {
   setUpAll(() => initializeDateFormatting('es'));
 
-  Future<(AppController, Future<void> Function())> startApp(WidgetTester tester, {Size size = const Size(400, 800)}) async {
+  Future<(AppController, Future<void> Function())> startApp(
+    WidgetTester tester, {
+    Size size = const Size(400, 800),
+    bool widgetMode = false,
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     final db = memoryDb();
     final repo = repoAt(db, DateTime(2026, 11, 21, 12));
-    final controller = AppController(repo, FakeNotificationService(repo), SyncService(repo, FakeAuth()));
+    final controller = AppController(
+      repo,
+      FakeNotificationService(repo),
+      SyncService(repo, FakeAuth()),
+      widgetMode: widgetMode,
+    );
     await tester.runAsync(controller.start);
     await tester.pumpWidget(RecordatoriosApp(controller: controller));
     await tester.pumpAndSettle();
@@ -64,6 +73,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Personal'), findsOneWidget);
     expect(find.text('Mostrar completados'), findsOneWidget);
+    await stop();
+  });
+
+  testWidgets('widget de escritorio: muestra los pendientes y abre la app completa', (tester) async {
+    final (app, stop) = await startApp(tester, size: const Size(360, 520), widgetMode: true);
+    expect(find.text('Nada pendiente para hoy ni mañana'), findsOneWidget);
+    expect(find.text('Nuevo'), findsNothing);
+    expect(find.byTooltip('Mostrar siempre encima'), findsOneWidget);
+
+    await tester.runAsync(() => app.repo.createReminder(title: 'Pagar luz', dueAt: DateTime(2026, 11, 21, 18)));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    expect(find.text('Pagar luz'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Abrir la app'));
+    await tester.pumpAndSettle();
+    expect(app.widgetMode, isFalse);
+    expect(find.text('Nuevo'), findsOneWidget);
     await stop();
   });
 }

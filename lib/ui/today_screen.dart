@@ -8,7 +8,13 @@ import 'reminder_tile.dart';
 
 /// Pantalla "Hoy": recordatorios vencidos, de hoy y de mañana.
 class TodayScreen extends StatelessWidget {
-  const TodayScreen({super.key});
+  const TodayScreen({super.key, this.compact = false, this.onOpen});
+
+  /// Versión chica para el widget de escritorio de Windows.
+  final bool compact;
+
+  /// Si se da, tocar un recordatorio llama a esto en vez de abrir el editor.
+  final void Function(Reminder reminder)? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -37,10 +43,10 @@ class TodayScreen extends StatelessWidget {
               }
             }
             if (overdue.isEmpty && forToday.isEmpty && forTomorrow.isEmpty) {
-              return const _EmptyState();
+              return _EmptyState(compact: compact);
             }
             return ListView(
-              padding: const EdgeInsets.only(bottom: 88),
+              padding: EdgeInsets.only(bottom: compact ? 8 : 88),
               children: [
                 ..._section(context, 'Vencidos', overdue, lists, error: true),
                 ..._section(context, 'Hoy', forToday, lists),
@@ -64,19 +70,28 @@ class TodayScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+        padding: EdgeInsets.fromLTRB(16, compact ? 12 : 20, 16, 4),
         child: Text(
           '$title (${items.length})',
           style: Theme.of(context).textTheme.titleSmall?.copyWith(color: error ? scheme.error : scheme.primary),
         ),
       ),
-      for (final r in items) ReminderTile(key: ValueKey(r.id), reminder: r, lists: lists),
+      for (final r in items)
+        ReminderTile(
+          key: ValueKey(r.id),
+          reminder: r,
+          lists: lists,
+          dense: compact,
+          onTap: onOpen == null ? null : () => onOpen!(r),
+        ),
     ];
   }
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState();
+  const _EmptyState({this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -87,11 +102,17 @@ class _EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.check_circle_outline, size: 64, color: scheme.primary),
+            Icon(Icons.check_circle_outline, size: compact ? 48 : 64, color: scheme.primary),
             const SizedBox(height: 12),
-            Text('Nada pendiente para hoy ni mañana', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text('Toca "Nuevo" para crear un recordatorio.', style: TextStyle(color: scheme.onSurfaceVariant)),
+            Text(
+              'Nada pendiente para hoy ni mañana',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            if (!compact) ...[
+              const SizedBox(height: 4),
+              Text('Toca "Nuevo" para crear un recordatorio.', style: TextStyle(color: scheme.onSurfaceVariant)),
+            ],
           ],
         ),
       ),

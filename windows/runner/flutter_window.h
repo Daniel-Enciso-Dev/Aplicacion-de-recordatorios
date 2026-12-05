@@ -3,12 +3,16 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <shellapi.h>
 
 #include <memory>
 
 #include "win32_window.h"
+
+// Lo manda una segunda copia de la app para que esta se muestre.
+constexpr UINT kShowAppMessage = WM_APP + 2;
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -31,6 +35,22 @@ class FlutterWindow : public Win32Window {
   void RemoveTrayIcon();
   void ShowFromTray();
   void ShowTrayMenu();
+
+  // Widget de escritorio: la misma ventana, pequeña, sin marco, fuera de la
+  // barra de tareas y pegada a la esquina superior derecha. Dart la controla
+  // por el canal "recordatorios/ventana".
+  void SetupChannel();
+  void EnterWidgetMode();
+  void LeaveWidgetMode();
+  void ApplyTopmost();
+  void NotifyMode();
+
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+  bool widget_mode_ = false;
+  bool widget_on_top_ = false;
+  LONG_PTR normal_style_ = 0;
+  LONG_PTR normal_ex_style_ = 0;
+  WINDOWPLACEMENT normal_placement_ = {};
 
   NOTIFYICONDATAW tray_icon_ = {};
   bool tray_added_ = false;

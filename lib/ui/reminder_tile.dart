@@ -9,10 +9,14 @@ import 'format.dart';
 
 /// Fila de un recordatorio: casilla para completar, título, fecha y lista.
 class ReminderTile extends StatelessWidget {
-  const ReminderTile({super.key, required this.reminder, required this.lists});
+  const ReminderTile({super.key, required this.reminder, required this.lists, this.onTap, this.dense = false});
 
   final Reminder reminder;
   final Map<String, ReminderList> lists;
+
+  /// Si se da, reemplaza abrir el editor (el widget de escritorio abre la app).
+  final VoidCallback? onTap;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -59,9 +63,8 @@ class ReminderTile extends StatelessWidget {
           if (done ?? false) {
             await app.repo.complete(r.id);
             if (repeats && context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Hecho. Pasó a su próxima fecha.')),
-              );
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('Hecho. Pasó a su próxima fecha.')));
             }
           } else {
             await app.repo.uncomplete(r.id);
@@ -70,13 +73,12 @@ class ReminderTile extends StatelessWidget {
       ),
       title: Text(
         r.title,
-        style: r.completed
-            ? TextStyle(decoration: TextDecoration.lineThrough, color: scheme.onSurfaceVariant)
-            : null,
+        style: r.completed ? TextStyle(decoration: TextDecoration.lineThrough, color: scheme.onSurfaceVariant) : null,
       ),
       subtitle: details.isEmpty ? null : Text.rich(TextSpan(children: details)),
       trailing: r.priority > 0 ? Icon(Icons.priority_high, color: scheme.error) : null,
-      onTap: () => openEditor(context, reminder: r),
+      dense: dense,
+      onTap: onTap ?? () => openEditor(context, reminder: r),
     );
   }
 }

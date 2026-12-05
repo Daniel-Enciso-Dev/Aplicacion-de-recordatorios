@@ -6,13 +6,14 @@ import 'data/database.dart';
 import 'data/repository.dart';
 import 'logic/schedule.dart';
 import 'background/background_sync.dart';
+import 'services/desktop_widget.dart';
 import 'services/notification_service.dart';
 import 'services/windows_startup.dart';
 import 'sync/sync_service.dart';
 
 /// Estado global de la app: datos, ajustes y avisos.
 class AppController extends ChangeNotifier {
-  AppController(this.repo, this.notifications, this.sync);
+  AppController(this.repo, this.notifications, this.sync, {this.widgetMode = false});
 
   final Repository repo;
   final NotificationService notifications;
@@ -22,6 +23,18 @@ class AppController extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   int snoozeMinutes = 10;
   bool startWithWindows = true;
+
+  /// Windows: la ventana está como widget de escritorio (pequeña, en la esquina).
+  bool widgetMode;
+
+  /// Windows: al iniciar sesión se abre solo el widget en vez de la ventana.
+  bool widgetOnStart = false;
+
+  /// Windows: el widget se queda encima de las demás ventanas.
+  bool widgetOnTop = false;
+
+  /// Recordatorio que hay que abrir cuando la ventana completa esté lista.
+  String? pendingReminderId;
 
   StreamSubscription<List<Reminder>>? _sub;
   StreamSubscription<List<ReminderList>>? _listsSub;
@@ -63,8 +76,15 @@ class AppController extends ChangeNotifier {
       if (BackgroundSync.supported) await BackgroundSync.register();
       if (WindowsStartup.supported) {
         startWithWindows = await repo.getSetting('startWithWindows') != '0';
+        widgetOnStart = await repo.getSetting('widgetOnStart') == '1';
+        widgetOnTop = await repo.getSetting('widgetOnTop') == '1';
+        DesktopWidget.onModeChanged((widget) {
+          widgetMode = widget;
+          notifyListeners();
+        });
+        await DesktopWidget.setAlwaysOnTop(widgetOnTop);
         // Se vuelve a escribir siempre por si la app cambió de carpeta.
-        if (startWithWindows) await WindowsStartup.setEnabled(true);
+        if (startWithWindows) await WindowsStartup.setEnabled(true, widget: widgetOnStart);
       }
     } catch (_) {
       // Si falla, la app sigue funcionando; solo sincroniza mientras está abierta.
@@ -75,7 +95,35 @@ class AppController extends ChangeNotifier {
     startWithWindows = enabled;
     notifyListeners();
     await repo.setSetting('startWithWindows', enabled ? '1' : '0');
-    await WindowsStartup.setEnabled(enabled);
+    await WindowsStartup.setEnabled(enabled, widget: widgetOnStart);
+  }
+
+  Future<void> setWidgetOnStart(bool enabled) async {
+    widgetOnStart = enabled;
+    notifyListeners();
+    await repo.setSetting('widgetOnStart', enabled ? '1' : '0');
+    if (startWithWindows) await WindowsStartup.setEnabled(true, widget: enabled);
+  }
+
+  Future<void> setWidgetOnTop(bool enabled) async {
+    widgetOnTop = enabled;
+    notifyListeners();
+    await repo.setSetting('widgetOnTop', enabled ? '1' : '0');
+    await DesktopWidget.setAlwaysOnTop(enabled);
+  }
+
+  Future<void> showDesktopWidget() async {
+    widgetMode = true;
+    notifyListeners();
+    await DesktopWidget.show();
+  }
+
+  /// Del widget a la ventana completa; si [reminderId] viene, lo abre ahí.
+  Future<void> openFullApp({String? reminderId}) async {
+    pendingReminderId = reminderId;
+    widgetMode = false;
+    notifyListeners();
+    await DesktopWidget.openApp();
   }
 
   void _scheduleSoon() {
@@ -92,7 +140,11 @@ class AppController extends ChangeNotifier {
         await repo.snooze(reminderId, Duration(minutes: snoozeMinutes));
         _toast('Pospuesto $snoozeMinutes minutos');
       case AlertAction.open:
-        openReminder?.call(reminderId);
+        if (widgetMode) {
+          await openFullApp(reminderId: reminderId);
+        } else {
+          openReminder?.call(reminderId);
+        }
     }
   }
 

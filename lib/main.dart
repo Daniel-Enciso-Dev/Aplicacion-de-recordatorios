@@ -5,18 +5,25 @@ import 'package:provider/provider.dart';
 import 'app_controller.dart';
 import 'data/database.dart';
 import 'data/repository.dart';
+import 'services/desktop_widget.dart';
 import 'services/notification_service.dart';
 import 'sync/google_auth.dart';
 import 'sync/sync_service.dart';
+import 'ui/desktop_widget_screen.dart';
 import 'ui/home_shell.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('es');
   final repo = Repository(AppDatabase());
   final notifications = NotificationService(repo);
   final sync = SyncService(repo, GoogleAuth.forPlatform(), timeZone: () => notifications.timeZone);
-  final controller = AppController(repo, notifications, sync);
+  final controller = AppController(
+    repo,
+    notifications,
+    sync,
+    widgetMode: DesktopWidget.supported && args.contains(DesktopWidget.arg),
+  );
   await controller.start();
   runApp(RecordatoriosApp(controller: controller));
 }
@@ -43,7 +50,7 @@ class RecordatoriosApp extends StatelessWidget {
           locale: const Locale('es'),
           supportedLocales: const [Locale('es'), Locale('en')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          home: const HomeShell(),
+          home: app.widgetMode ? const DesktopWidgetScreen() : const HomeShell(),
         ),
       ),
     );
